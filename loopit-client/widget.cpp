@@ -1,11 +1,7 @@
 #include "widget.hpp"
-#include <unistd.h>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QVBoxLayout>
-#include <pthread.h>
-#include <lsl_cpp.h>
-
 
 loopit_client::Plugin::Plugin(Event::Manager* ev_manager)
     : Widgets::Plugin(ev_manager, std::string(loopit_client::MODULE_NAME))
@@ -38,7 +34,7 @@ void loopit_client::Panel::modify()
   auto* plugin = dynamic_cast<loopit_client::Plugin*>(this->getHostPlugin());
   plugin->setStreamName(stream_name);
   plugin->setStreams();
-  plugin->setNumberOfActiveStreams(2); //dynamically change this based on driver selection by user
+  plugin->setNumberOfActiveStreams(10); //dynamically change this based on driver selection by user
 
   Widgets::Panel::modify();
 }
@@ -66,7 +62,7 @@ void* loopit_client::Component::thread_bridge(void* arg){
 void loopit_client::Component::recieveData(){
   auto* plugin = dynamic_cast<loopit_client::Plugin*>(this->getHostPlugin());
   if (!plugin) return;
-
+ 
   std::vector<float> sample;
 
   while (thread_running) {
@@ -97,7 +93,7 @@ void loopit_client::Component::execute()
   switch (this->getState()) {
     case RT::State::EXEC:
     {
-      int n = std::min(plugin->getChannelCount(), plugin->getNumberOfActiveStreams());
+      int n = std::min(MAX_CHANNELS, plugin->getNumberOfActiveStreams());
       for (int i = 0; i < n; ++i)
         writeoutput(i, static_cast<double>(latest_frame[i].load(std::memory_order_relaxed)));
       break;

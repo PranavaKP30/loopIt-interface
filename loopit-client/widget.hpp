@@ -14,7 +14,7 @@ class QGroupBox;
 class QLineEdit;
 
 namespace loopit_client
-{ 
+{  
 
 constexpr std::string_view MODULE_NAME = "loopit-client";
 
@@ -83,9 +83,6 @@ public:
   std::shared_ptr<lsl::stream_inlet> getInlet() const {
     std::lock_guard<std::mutex> lock(inlet_mutex_);
     return inlet_;
-  }
-  int getChannelCount() const {
-    return streams.empty() ? 0 : streams[0].channel_count();
   }
   int getNumberOfActiveStreams() const { return number_of_active_streams; }
 
