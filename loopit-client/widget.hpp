@@ -9,9 +9,21 @@
 #include <unistd.h>
 #include <pthread.h>
 #include <lsl_cpp.h>
+#include <stdlib.h>
+#include <string>
+#include <stdio.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include "tcp.h"
+#include <pthread.h>
+#include <vector>
+#include <iostream>
+#include <unordered_map>
 
 class QGroupBox;
 class QLineEdit;
+class QWidget;
+class QVBoxLayout;
 
 namespace loopit_client
 {  
@@ -44,6 +56,45 @@ inline std::vector<IO::channel_t> get_default_channels()
   };
 }
 
+struct ParamDef {
+  const char* label;
+  const char* default_value;
+  const char* placeholder;
+};
+
+using ParamList = std::vector<ParamDef>;
+using Registry  = std::unordered_map<std::string, ParamList>;
+
+static const Registry INPUT_PARAMS = {
+  {"EEG", {
+    {"Channel selection",  "1-8",  "e.g. 1-8"},
+    {"Sampling rate",      "250",  "e.g. 250"},
+    {"Reference electrode","Cz",   "e.g. Cz"},
+    {"Filter band",        "1-40", "e.g. 1-40"}
+  }}
+};
+
+static const Registry COMPUTE_PARAMS = {
+  {"iAPF + alpha phase", {
+    {"Frequency band bounds",  "8-12", "e.g. 8-12"},
+    {"Extraction window length","60",  "e.g. 60 (seconds)"},
+    {"Target phase",           "0",   "e.g. 0 (degrees)"},
+    {"Phase offset",           "0",   "e.g. 0 (degrees)"},
+    {"IAF update rate",        "10",  "e.g. 10 (seconds)"}
+  }}
+};
+
+static const Registry OUTPUT_PARAMS = {
+  {"tACS", {
+    {"Amplitude",    "1",    "e.g. 1 (mA)"},
+    {"Duration",     "1000", "e.g. 1000 (ms)"},
+    {"Fade-in time", "100",  "e.g. 100 (ms)"},
+    {"Fade-out time","100",  "e.g. 100 (ms)"},
+    {"Phase shift","0",   "e.g. 0 (degrees)"}
+  }}
+};
+
+
 class Panel : public Widgets::Panel
 {
   Q_OBJECT
@@ -52,8 +103,38 @@ public:
   void modify() override;
 
 private:
+  void rebuildParams(QWidget*& container, QVBoxLayout* parent_layout,
+                     const std::string& module_id, const Registry& registry);
+
   QGroupBox* listener_group = nullptr;
+  QLineEdit* ip_line_edit = nullptr;
+  QLineEdit* port_cmd_line_edit = nullptr;
   QLineEdit* name_line_edit = nullptr;
+
+  // input
+  QComboBox* input_module_select = nullptr;
+  QWidget* input_params = nullptr;
+
+  // compute
+  QComboBox* compute_module_select = nullptr;
+  QWidget* compute_params = nullptr;
+
+  // output
+  QComboBox* output_module_select = nullptr;
+  QWidget* output_params = nullptr;
+
+  //storage
+  std::unordered_map<std::string, std::string> input_values;
+  std::unordered_map<std::string, std::string> compute_values;
+  std::unordered_map<std::string, std::string> output_values;
+
+  std::string input_module = "";
+  std::string compute_module = "";
+  std::string output_module = "";
+
+  std::string new_ip = "";
+  uint64_t new_port_cmd = 0;
+
 };
 
 class Plugin;
@@ -95,12 +176,56 @@ public:
   }
   void setNumberOfActiveStreams(int count) { number_of_active_streams = count; }
 
+  void connectToCmdPort(std::string new_ip, int64_t new_port){
+    if (new_ip != this->current_ip || new_port != this->current_port_cmd || this->cmd_fd == -1) {
+      if(this->cmd_fd != -1) close(this->cmd_fd);
+
+      this->current_ip = new_ip;
+      this->current_port_cmd = new_port;
+      establishConnection(this->cmd_fd, this->current_ip,  this->current_port_cmd, true);
+
+      if (this->cmd_fd >= 0) {
+        int flags = fcntl(cmd_fd, F_GETFL, 0);
+        fcntl(cmd_fd, F_SETFL, flags | O_NONBLOCK);
+      }
+    }
+  }
+
+  void sendCommand(const std::unordered_map<std::string, std::string>& input_values,
+                   const std::unordered_map<std::string, std::string>& compute_values,
+                   const std::unordered_map<std::string, std::string>& output_values, 
+                   const std::string input_module = "", 
+                   const std::string compute_module = "", 
+                   const std::string output_module = "") {
+    for(const auto& [key, value] : input_values){ 
+      std::string cmd = inputSerilization(input_module, key, value);
+      sendStringCommand(this->cmd_fd, cmd);
+    }
+    for(const auto& [key, value] : compute_values){ 
+      std::string cmd = computeSerilization(compute_module, key, value);
+      sendStringCommand(this->cmd_fd, cmd);
+    }
+    for(const auto& [key, value] : output_values){ 
+      std::string cmd = outputSerilization(output_module, key, value);
+      sendStringCommand(this->cmd_fd, cmd);
+    }
+    if (this->cmd_fd >= 0) {
+      int flags = fcntl(cmd_fd, F_GETFL, 0);
+      fcntl(cmd_fd, F_SETFL, flags | O_NONBLOCK);
+    }
+  }
+
 private:
   std::string stream_name = "";
   std::vector<lsl::stream_info> streams;
   std::shared_ptr<lsl::stream_inlet> inlet_;
   mutable std::mutex inlet_mutex_;
   int number_of_active_streams = 0;
+
+  int cmd_fd = -1;
+  std::string current_ip = "";
+  int64_t current_port_cmd = 0;
+
 };
 
 }  // namespace loopit_client

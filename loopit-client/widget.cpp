@@ -2,6 +2,50 @@
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QVBoxLayout>
+#include <stdlib.h>
+#include <stdio.h>
+#include <sys/types.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <string.h>
+#include <unistd.h>
+#include <arpa/inet.h>
+#include <QComboBox>
+#include <QGroupBox>
+#include <QGridLayout> 
+#include <QHBoxLayout>
+#include <QVBoxLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QFormLayout>
+#include <QWidget>
+#include <QSpinBox>
+#include <QRegularExpressionValidator>
+#include <QIntValidator>
+#include <pthread.h>
+#include <sys/socket.h>
+#include <arpa/inet.h>
+#include <unistd.h>
+
+void loopit_client::Panel::rebuildParams(QWidget*& container, QVBoxLayout* parent_layout,
+                                         const std::string& module_id, const Registry& registry)
+{
+  delete container;
+  container = new QWidget();
+  auto* form = new QFormLayout(container);
+  form->setContentsMargins(0, 0, 0, 0);
+
+  auto it = registry.find(module_id);
+  if (it != registry.end()) {
+    for (const auto& p : it->second) {
+      auto* edit = new QLineEdit(p.default_value, container);
+      edit->setObjectName(p.label);
+      edit->setPlaceholderText(p.placeholder);
+      form->addRow(p.label, edit);
+    }
+  }
+  parent_layout->addWidget(container);
+}
 
 loopit_client::Plugin::Plugin(Event::Manager* ev_manager)
     : Widgets::Plugin(ev_manager, std::string(loopit_client::MODULE_NAME))
@@ -24,6 +68,72 @@ loopit_client::Panel::Panel(QMainWindow* main_window, Event::Manager* ev_manager
   listener_group->setVisible(true);
   if (root_layout) root_layout->insertWidget(root_layout->count() - 1, listener_group);
 
+  auto* net_group = new QGroupBox("Network Settings", this);
+  auto* net_layout = new QGridLayout(net_group);
+  ip_line_edit = new QLineEdit("10.75.15.89", net_group);
+  ip_line_edit->setValidator(new QRegularExpressionValidator(
+      QRegularExpression(
+          R"(^((25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(25[0-5]|2[0-4]\d|[01]?\d\d?)$)"),
+      ip_line_edit));
+  ip_line_edit->setPlaceholderText("e.g. 10.75.15.89");
+  net_layout->addWidget(ip_line_edit);
+  port_cmd_line_edit = new QLineEdit("50040", net_group);
+  port_cmd_line_edit->setPlaceholderText("50040");
+  port_cmd_line_edit->setValidator(new QIntValidator(1, 65535, port_cmd_line_edit));
+  net_layout->addWidget(port_cmd_line_edit);
+  if (root_layout) root_layout->insertWidget(root_layout->count() - 1, net_group);
+
+  auto* input_group = new QGroupBox("Input Settings", this);
+  auto* input_vbox = new QVBoxLayout(input_group);
+  auto* input_module_row = new QWidget(input_group);
+  auto* input_module_hbox = new QHBoxLayout(input_module_row);
+  input_module_hbox->setContentsMargins(0, 0, 0, 0);
+  input_module_hbox->addWidget(new QLabel("Module:", input_module_row));
+  input_module_select = new QComboBox(input_module_row);
+  input_module_select->addItem("EEG");
+  input_module_hbox->addWidget(input_module_select);
+  input_vbox->addWidget(input_module_row);
+  rebuildParams(input_params, input_vbox, input_module_select->currentText().toStdString(), INPUT_PARAMS);
+  connect(input_module_select, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+    [this, input_vbox](int) {
+      rebuildParams(input_params, input_vbox, input_module_select->currentText().toStdString(), INPUT_PARAMS);
+    });
+  if (root_layout) root_layout->insertWidget(root_layout->count() - 1, input_group);
+
+  auto* compute_group = new QGroupBox("Compute Settings", this);
+  auto* compute_vbox = new QVBoxLayout(compute_group);
+  auto* compute_module_row = new QWidget(compute_group);
+  auto* compute_module_hbox = new QHBoxLayout(compute_module_row);
+  compute_module_hbox->setContentsMargins(0, 0, 0, 0);
+  compute_module_hbox->addWidget(new QLabel("Module:", compute_module_row));
+  compute_module_select = new QComboBox(compute_module_row);
+  compute_module_select->addItem("iAPF + alpha phase");
+  compute_module_hbox->addWidget(compute_module_select);
+  compute_vbox->addWidget(compute_module_row);
+  rebuildParams(compute_params, compute_vbox, compute_module_select->currentText().toStdString(), COMPUTE_PARAMS);
+  connect(compute_module_select, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+    [this, compute_vbox](int) {
+      rebuildParams(compute_params, compute_vbox, compute_module_select->currentText().toStdString(), COMPUTE_PARAMS);
+    });
+  if (root_layout) root_layout->insertWidget(root_layout->count() - 1, compute_group);
+
+  auto* output_group = new QGroupBox("Output Settings", this);
+  auto* output_vbox = new QVBoxLayout(output_group);
+  auto* output_module_row = new QWidget(output_group);
+  auto* output_module_hbox = new QHBoxLayout(output_module_row);
+  output_module_hbox->setContentsMargins(0, 0, 0, 0);
+  output_module_hbox->addWidget(new QLabel("Module:", output_module_row));
+  output_module_select = new QComboBox(output_module_row);
+  output_module_select->addItem("tACS");
+  output_module_hbox->addWidget(output_module_select);
+  output_vbox->addWidget(output_module_row);
+  rebuildParams(output_params, output_vbox, output_module_select->currentText().toStdString(), OUTPUT_PARAMS);
+  connect(output_module_select, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+    [this, output_vbox](int) {
+      rebuildParams(output_params, output_vbox, output_module_select->currentText().toStdString(), OUTPUT_PARAMS);
+    });
+  if (root_layout) root_layout->insertWidget(root_layout->count() - 1, output_group);
+
   resizeMe();
 }
 
@@ -34,7 +144,28 @@ void loopit_client::Panel::modify()
   auto* plugin = dynamic_cast<loopit_client::Plugin*>(this->getHostPlugin());
   plugin->setStreamName(stream_name);
   plugin->setStreams();
-  plugin->setNumberOfActiveStreams(10); //dynamically change this based on driver selection by user
+
+  new_ip = ip_line_edit->text().toStdString();
+  new_port_cmd = port_cmd_line_edit->text().toULongLong();
+
+  input_module = input_module_select->currentText().toStdString();
+  compute_module = compute_module_select->currentText().toStdString();
+  output_module = output_module_select->currentText().toStdString();
+  plugin->setNumberOfActiveStreams(10); //dynamically change based on selected modules with switch case
+
+  auto collect = [](QWidget* container) {
+      std::unordered_map<std::string, std::string> out;
+      for (auto* edit : container->findChildren<QLineEdit*>())
+          out[edit->objectName().toStdString()] = edit->text().toStdString();
+      return out;
+  };
+
+  input_values   = collect(input_params);
+  compute_values = collect(compute_params);
+  output_values  = collect(output_params);
+
+  plugin->connectToCmdPort(new_ip, new_port_cmd);
+  plugin->sendCommand(input_values, compute_values, output_values, input_module, compute_module, output_module);
 
   Widgets::Panel::modify();
 }
@@ -51,6 +182,7 @@ loopit_client::Component::Component(Widgets::Plugin* hplugin)
 loopit_client::Component::~Component(){
   thread_running = false;
   pthread_join(thread_id, NULL);
+
 }
 
 void* loopit_client::Component::thread_bridge(void* arg){
