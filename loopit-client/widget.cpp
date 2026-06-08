@@ -77,8 +77,8 @@ loopit_client::Panel::Panel(QMainWindow* main_window, Event::Manager* ev_manager
       ip_line_edit));
   ip_line_edit->setPlaceholderText("e.g. 10.75.15.89");
   net_layout->addWidget(ip_line_edit);
-  port_cmd_line_edit = new QLineEdit("50040", net_group);
-  port_cmd_line_edit->setPlaceholderText("50040");
+  port_cmd_line_edit = new QLineEdit("1219", net_group);
+  port_cmd_line_edit->setPlaceholderText("1219");
   port_cmd_line_edit->setValidator(new QIntValidator(1, 65535, port_cmd_line_edit));
   net_layout->addWidget(port_cmd_line_edit);
   if (root_layout) root_layout->insertWidget(root_layout->count() - 1, net_group);
