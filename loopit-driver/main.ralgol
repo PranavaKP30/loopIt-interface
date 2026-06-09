@@ -1,0 +1,7 @@
+1w interface {
+  1w emit unsigned ticks;
+} ral;
+
+script {
+  std::add(ral.ticks, 1) -> ral.ticks;
+};
