@@ -57,7 +57,7 @@ loopit_client::Panel::Panel(QMainWindow* main_window, Event::Manager* ev_manager
 
   auto* net_group = new QGroupBox("Network Settings", this);
   auto* net_layout = new QGridLayout(net_group);
-  ip_line_edit = new QLineEdit("10.75.15.89", net_group);
+  ip_line_edit = new QLineEdit("10.75.14.188", net_group);
   ip_line_edit->setValidator(new QRegularExpressionValidator(
       QRegularExpression(
           R"(^((25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(25[0-5]|2[0-4]\d|[01]?\d\d?)$)"),
@@ -87,10 +87,20 @@ loopit_client::Panel::Panel(QMainWindow* main_window, Event::Manager* ev_manager
   query_group = new QGroupBox("Query", this);
   auto* query_layout = new QHBoxLayout(query_group);
   query_edit = new QLineEdit(query_group);
-  query_edit->setPlaceholderText("config or sockets");
+  query_edit->setPlaceholderText("conf or sockets");
   query_layout->addWidget(query_edit);
   query_group->setVisible(false);
   if (root_layout) root_layout->insertWidget(root_layout->count() - 1, query_group);
+
+  param_type_group = new QGroupBox("Component", this);
+  auto* param_type_layout = new QHBoxLayout(param_type_group);
+  param_select = new QComboBox(param_type_group);
+  param_select->addItem("Input");
+  param_select->addItem("Compute");
+  param_select->addItem("Output");
+  param_type_layout->addWidget(param_select);
+  param_type_group->setVisible(false);
+  if (root_layout) root_layout->insertWidget(root_layout->count() - 1, param_type_group);
 
   input_group = new QGroupBox("Input Settings", this);
   auto* input_vbox = new QVBoxLayout(input_group);
@@ -165,12 +175,23 @@ loopit_client::Panel::Panel(QMainWindow* main_window, Event::Manager* ev_manager
   connect(mode_select, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
     [this](int idx) {
       query_group->setVisible(idx == 0);
-      input_group->setVisible(idx == 1);
-      compute_group->setVisible(idx == 1);
-      output_group->setVisible(idx == 1);
+      param_type_group->setVisible(idx == 1);
+      int sub = param_select->currentIndex();
+      input_group->setVisible(idx == 1 && sub == 0);
+      compute_group->setVisible(idx == 1 && sub == 1);
+      output_group->setVisible(idx == 1 && sub == 2);
       deploy_group->setVisible(idx == 2);
       resizeMe();
     });
+
+  connect(param_select, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+    [this](int sub) {
+      input_group->setVisible(sub == 0);
+      compute_group->setVisible(sub == 1);
+      output_group->setVisible(sub == 2);
+      resizeMe();
+    });
+
   mode_select->setCurrentIndex(1);
 
   resizeMe();
@@ -200,10 +221,6 @@ void loopit_client::Panel::modify()
       plugin->setStreams();
       plugin->setNumberOfActiveStreams(10);
 
-      input_module  = input_module_select->currentText().toStdString();
-      compute_module = compute_module_select->currentText().toStdString();
-      output_module  = output_module_select->currentText().toStdString();
-
       auto collect = [](QWidget* container) {
         std::unordered_map<std::string, std::string> out;
         for (auto* edit : container->findChildren<QLineEdit*>())
@@ -211,12 +228,23 @@ void loopit_client::Panel::modify()
         return out;
       };
 
-      input_values   = collect(input_params);
-      compute_values = collect(compute_params);
-      output_values  = collect(output_params);
-
-      plugin->sendParameters(new_token, input_values, compute_values, output_values,
-                          input_module, compute_module, output_module);
+      switch (param_select->currentIndex()) {
+        case 0: // Input
+          input_module = input_module_select->currentText().toStdString();
+          input_values = collect(input_params);
+          plugin->sendParameters(new_token, input_module, input_values);
+          break;
+        case 1: // Compute
+          compute_module = compute_module_select->currentText().toStdString();
+          compute_values = collect(compute_params);
+          plugin->sendParameters(new_token, compute_module, compute_values);
+          break;
+        case 2: // Output
+          output_module = output_module_select->currentText().toStdString();
+          output_values = collect(output_params);
+          plugin->sendParameters(new_token, output_module, output_values);
+          break;
+      }
       break;
     }
     case 2: // Driver Deployment

@@ -35,6 +35,8 @@ add_library(
     loopit-client MODULE
     widget.cpp
     widget.hpp
+    tcp.cpp
+    tcp.h
 )
 
 # Consult library website for how to link them to your plugin using cmake

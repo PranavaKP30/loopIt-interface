@@ -9,7 +9,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <arpa/inet.h>
-#include "json.hpp"
+#include <nlohmann/json.hpp>
 using json = nlohmann::json;
 
 #define BUF_SIZE 10000
@@ -68,10 +68,16 @@ void sendStringCommand(int& cmd_fd, const std::string& cmd){
     char chunk[4096];
     while (true) {
         int n = recv(cmd_fd, chunk, sizeof(chunk), 0);
-        if (n <= 0) break;
+        if (n <= 0) {
+            close(cmd_fd);
+            cmd_fd = -1;
+            break;
+        }
         buf.append(chunk, n);
         try {
             json::parse(buf);
+            close(cmd_fd);
+            cmd_fd = -1;
             break;
         } catch (...) {
             continue;

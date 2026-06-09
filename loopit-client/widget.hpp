@@ -114,6 +114,10 @@ private:
   QLineEdit* name_line_edit = nullptr;
   QLineEdit* token_line_edit = nullptr;
 
+  // param component sub-select
+  QGroupBox* param_type_group = nullptr;
+  QComboBox* param_select = nullptr;
+
   // input
   QGroupBox* input_group = nullptr;
   QComboBox* input_module_select = nullptr;
@@ -190,26 +194,15 @@ public:
 
       this->current_ip = new_ip;
       this->current_port_cmd = new_port;
-      establishConnection(this->cmd_fd, this->current_ip,  this->current_port_cmd, true);
+      establishConnection(this->cmd_fd, this->current_ip,  this->current_port_cmd, false);
     }
   }
 
-  void sendParameters(const std::string& token, const std::unordered_map<std::string, std::string>& input_values,
-                   const std::unordered_map<std::string, std::string>& compute_values,
-                   const std::unordered_map<std::string, std::string>& output_values,
-                   const std::string& input_module = "",
-                   const std::string& compute_module = "",
-                   const std::string& output_module = "") {
-    for(const auto& [key, value] : input_values){ 
-      std::string cmd = parameterSerilization(token, input_module, key, value);
-      sendStringCommand(this->cmd_fd, cmd);
-    }
-    for(const auto& [key, value] : compute_values){ 
-      std::string cmd = parameterSerilization(token, compute_module, key, value);
-      sendStringCommand(this->cmd_fd, cmd);
-    }
-    for(const auto& [key, value] : output_values){
-      std::string cmd = parameterSerilization(token, output_module, key, value);
+  void sendParameters(const std::string& token,
+                     const std::string& module,
+                     const std::unordered_map<std::string, std::string>& values) {
+    for (const auto& [key, value] : values) {
+      std::string cmd = parameterSerilization(token, module, key, value);
       sendStringCommand(this->cmd_fd, cmd);
     }
   }
