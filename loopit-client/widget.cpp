@@ -1,31 +1,18 @@
 #include "widget.hpp"
-#include <QGroupBox>
-#include <QHBoxLayout>
-#include <QVBoxLayout>
-#include <stdlib.h>
-#include <stdio.h>
-#include <sys/types.h>
-#include <sys/socket.h>
-#include <netinet/in.h>
-#include <string.h>
-#include <unistd.h>
-#include <arpa/inet.h>
 #include <QComboBox>
+#include <QGridLayout>
 #include <QGroupBox>
-#include <QGridLayout> 
 #include <QHBoxLayout>
 #include <QVBoxLayout>
+#include <QFormLayout>
 #include <QLabel>
 #include <QLineEdit>
-#include <QFormLayout>
 #include <QWidget>
-#include <QSpinBox>
+#include <QPushButton>
+#include <QFileDialog>
 #include <QRegularExpressionValidator>
 #include <QIntValidator>
-#include <pthread.h>
-#include <sys/socket.h>
-#include <arpa/inet.h>
-#include <unistd.h>
+#include <fstream>
 
 void loopit_client::Panel::rebuildParams(QWidget*& container, QVBoxLayout* parent_layout,
                                          const std::string& module_id, const Registry& registry)
@@ -81,9 +68,31 @@ loopit_client::Panel::Panel(QMainWindow* main_window, Event::Manager* ev_manager
   port_cmd_line_edit->setPlaceholderText("1219");
   port_cmd_line_edit->setValidator(new QIntValidator(1, 65535, port_cmd_line_edit));
   net_layout->addWidget(port_cmd_line_edit);
+  token_line_edit = new QLineEdit("12345", net_group);
+  token_line_edit->setPlaceholderText("12345");
+  net_layout->addWidget(token_line_edit);
+  net_group->setVisible(true);
   if (root_layout) root_layout->insertWidget(root_layout->count() - 1, net_group);
 
-  auto* input_group = new QGroupBox("Input Settings", this);
+  auto* mode_group = new QGroupBox("Mode", this);
+  auto* mode_layout = new QHBoxLayout(mode_group);
+  mode_layout->addWidget(new QLabel("Mode:", mode_group));
+  mode_select = new QComboBox(mode_group);
+  mode_select->addItem("Query");
+  mode_select->addItem("Parameterization");
+  mode_select->addItem("Driver Deployment");
+  mode_layout->addWidget(mode_select);
+  if (root_layout) root_layout->insertWidget(root_layout->count() - 1, mode_group);
+
+  query_group = new QGroupBox("Query", this);
+  auto* query_layout = new QHBoxLayout(query_group);
+  query_edit = new QLineEdit(query_group);
+  query_edit->setPlaceholderText("config or sockets");
+  query_layout->addWidget(query_edit);
+  query_group->setVisible(false);
+  if (root_layout) root_layout->insertWidget(root_layout->count() - 1, query_group);
+
+  input_group = new QGroupBox("Input Settings", this);
   auto* input_vbox = new QVBoxLayout(input_group);
   auto* input_module_row = new QWidget(input_group);
   auto* input_module_hbox = new QHBoxLayout(input_module_row);
@@ -98,9 +107,10 @@ loopit_client::Panel::Panel(QMainWindow* main_window, Event::Manager* ev_manager
     [this, input_vbox](int) {
       rebuildParams(input_params, input_vbox, input_module_select->currentText().toStdString(), INPUT_PARAMS);
     });
+  input_group->setVisible(false);
   if (root_layout) root_layout->insertWidget(root_layout->count() - 1, input_group);
 
-  auto* compute_group = new QGroupBox("Compute Settings", this);
+  compute_group = new QGroupBox("Compute Settings", this);
   auto* compute_vbox = new QVBoxLayout(compute_group);
   auto* compute_module_row = new QWidget(compute_group);
   auto* compute_module_hbox = new QHBoxLayout(compute_module_row);
@@ -115,9 +125,10 @@ loopit_client::Panel::Panel(QMainWindow* main_window, Event::Manager* ev_manager
     [this, compute_vbox](int) {
       rebuildParams(compute_params, compute_vbox, compute_module_select->currentText().toStdString(), COMPUTE_PARAMS);
     });
+  compute_group->setVisible(false);
   if (root_layout) root_layout->insertWidget(root_layout->count() - 1, compute_group);
 
-  auto* output_group = new QGroupBox("Output Settings", this);
+  output_group = new QGroupBox("Output Settings", this);
   auto* output_vbox = new QVBoxLayout(output_group);
   auto* output_module_row = new QWidget(output_group);
   auto* output_module_hbox = new QHBoxLayout(output_module_row);
@@ -132,40 +143,93 @@ loopit_client::Panel::Panel(QMainWindow* main_window, Event::Manager* ev_manager
     [this, output_vbox](int) {
       rebuildParams(output_params, output_vbox, output_module_select->currentText().toStdString(), OUTPUT_PARAMS);
     });
+  output_group->setVisible(false);
   if (root_layout) root_layout->insertWidget(root_layout->count() - 1, output_group);
+
+  deploy_group = new QGroupBox("Driver Deployment", this);
+  auto* deploy_layout = new QHBoxLayout(deploy_group);
+  deploy_path_label = new QLabel("No file selected", deploy_group);
+  auto* browse_btn = new QPushButton("Browse...", deploy_group);
+  deploy_layout->addWidget(deploy_path_label);
+  deploy_layout->addWidget(browse_btn);
+  deploy_group->setVisible(false);
+  connect(browse_btn, &QPushButton::clicked, this, [this]() {
+    QString path = QFileDialog::getOpenFileName(this, "Select Driver File");
+    if (!path.isEmpty()) {
+      deploy_path = path.toStdString();
+      deploy_path_label->setText(path);
+    }
+  });
+  if (root_layout) root_layout->insertWidget(root_layout->count() - 1, deploy_group);
+
+  connect(mode_select, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+    [this](int idx) {
+      query_group->setVisible(idx == 0);
+      input_group->setVisible(idx == 1);
+      compute_group->setVisible(idx == 1);
+      output_group->setVisible(idx == 1);
+      deploy_group->setVisible(idx == 2);
+      resizeMe();
+    });
+  mode_select->setCurrentIndex(1);
 
   resizeMe();
 }
 
 void loopit_client::Panel::modify()
 {
-  std::string stream_name = name_line_edit->text().toStdString();
-
   auto* plugin = dynamic_cast<loopit_client::Plugin*>(this->getHostPlugin());
-  plugin->setStreamName(stream_name);
-  plugin->setStreams();
+  if (!plugin) return;
 
   new_ip = ip_line_edit->text().toStdString();
   new_port_cmd = port_cmd_line_edit->text().toULongLong();
-
-  input_module = input_module_select->currentText().toStdString();
-  compute_module = compute_module_select->currentText().toStdString();
-  output_module = output_module_select->currentText().toStdString();
-  plugin->setNumberOfActiveStreams(10); //dynamically change based on selected modules with switch case
-
-  auto collect = [](QWidget* container) {
-      std::unordered_map<std::string, std::string> out;
-      for (auto* edit : container->findChildren<QLineEdit*>())
-          out[edit->objectName().toStdString()] = edit->text().toStdString();
-      return out;
-  };
-
-  input_values   = collect(input_params);
-  compute_values = collect(compute_params);
-  output_values  = collect(output_params);
-
+  new_token = token_line_edit->text().toStdString();
   plugin->connectToCmdPort(new_ip, new_port_cmd);
-  plugin->sendCommand(input_values, compute_values, output_values, input_module, compute_module, output_module);
+
+  switch (mode_select->currentIndex()) {
+    case 0: // Query
+    {
+      std::string query = query_edit->text().toStdString();
+      plugin->sendQuery(query);
+      break;
+    }
+    case 1: // Parameterization
+    {
+      std::string stream_name = name_line_edit->text().toStdString();
+      plugin->setStreamName(stream_name);
+      plugin->setStreams();
+      plugin->setNumberOfActiveStreams(10);
+
+      input_module  = input_module_select->currentText().toStdString();
+      compute_module = compute_module_select->currentText().toStdString();
+      output_module  = output_module_select->currentText().toStdString();
+
+      auto collect = [](QWidget* container) {
+        std::unordered_map<std::string, std::string> out;
+        for (auto* edit : container->findChildren<QLineEdit*>())
+          out[edit->objectName().toStdString()] = edit->text().toStdString();
+        return out;
+      };
+
+      input_values   = collect(input_params);
+      compute_values = collect(compute_params);
+      output_values  = collect(output_params);
+
+      plugin->sendParameters(new_token, input_values, compute_values, output_values,
+                          input_module, compute_module, output_module);
+      break;
+    }
+    case 2: // Driver Deployment
+    {
+      if (deploy_path.empty()) break;
+      std::ifstream file(deploy_path);
+      if (!file.is_open()) break;
+      std::string contents((std::istreambuf_iterator<char>(file)),
+                            std::istreambuf_iterator<char>());
+      plugin->sendDriver(contents);
+      break;
+    }
+  }
 
   Widgets::Panel::modify();
 }
@@ -222,6 +286,7 @@ void loopit_client::Component::recieveData(){
 void loopit_client::Component::execute()
 {
   auto* plugin = dynamic_cast<loopit_client::Plugin*>(this->getHostPlugin());
+  if (!plugin) return;
   switch (this->getState()) {
     case RT::State::EXEC:
     {

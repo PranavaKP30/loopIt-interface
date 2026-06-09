@@ -4,26 +4,21 @@
 #include <mutex>
 #include <atomic>
 #include <memory>
+#include <unistd.h>
+#include <pthread.h>
+#include <unordered_map>
 #include <rtxi/widgets.hpp>
 #include <rtxi/rtos.hpp>
-#include <unistd.h>
-#include <pthread.h>
 #include <lsl_cpp.h>
-#include <stdlib.h>
-#include <string>
-#include <stdio.h>
-#include <unistd.h>
-#include <fcntl.h>
 #include "tcp.h"
-#include <pthread.h>
-#include <vector>
-#include <iostream>
-#include <unordered_map>
 
 class QGroupBox;
 class QLineEdit;
 class QWidget;
 class QVBoxLayout;
+class QLabel;
+class QComboBox;
+class QPushButton;
 
 namespace loopit_client
 {  
@@ -70,7 +65,6 @@ static const Registry INPUT_PARAMS = {
     {"Channel selection",  "1-8",  "e.g. 1-8"},
     {"Sampling rate",      "250",  "e.g. 250"},
     {"Reference electrode","Cz",   "e.g. Cz"},
-    {"Filter band",        "1-40", "e.g. 1-40"}
   }}
 };
 
@@ -80,7 +74,7 @@ static const Registry COMPUTE_PARAMS = {
     {"Extraction window length","60",  "e.g. 60 (seconds)"},
     {"Target phase",           "0",   "e.g. 0 (degrees)"},
     {"Phase offset",           "0",   "e.g. 0 (degrees)"},
-    {"IAF update rate",        "10",  "e.g. 10 (seconds)"}
+    {"Stimulation Condition",  "in-phase",  "e.g. in-phase, anti-phase" }
   }}
 };
 
@@ -90,7 +84,7 @@ static const Registry OUTPUT_PARAMS = {
     {"Duration",     "1000", "e.g. 1000 (ms)"},
     {"Fade-in time", "100",  "e.g. 100 (ms)"},
     {"Fade-out time","100",  "e.g. 100 (ms)"},
-    {"Phase shift","0",   "e.g. 0 (degrees)"}
+    {"Fade type",    "linear",   "e.g. linear"}
   }}
 };
 
@@ -106,22 +100,34 @@ private:
   void rebuildParams(QWidget*& container, QVBoxLayout* parent_layout,
                      const std::string& module_id, const Registry& registry);
 
+  // mode
+  QComboBox* mode_select = nullptr;
+  QGroupBox* query_group = nullptr;
+  QLineEdit* query_edit = nullptr;
+  QGroupBox* deploy_group = nullptr;
+  QLabel*    deploy_path_label = nullptr;
+  std::string deploy_path = "";
+
   QGroupBox* listener_group = nullptr;
   QLineEdit* ip_line_edit = nullptr;
   QLineEdit* port_cmd_line_edit = nullptr;
   QLineEdit* name_line_edit = nullptr;
+  QLineEdit* token_line_edit = nullptr;
 
   // input
+  QGroupBox* input_group = nullptr;
   QComboBox* input_module_select = nullptr;
-  QWidget* input_params = nullptr;
+  QWidget*   input_params = nullptr;
 
   // compute
+  QGroupBox* compute_group = nullptr;
   QComboBox* compute_module_select = nullptr;
-  QWidget* compute_params = nullptr;
+  QWidget*   compute_params = nullptr;
 
   // output
+  QGroupBox* output_group = nullptr;
   QComboBox* output_module_select = nullptr;
-  QWidget* output_params = nullptr;
+  QWidget*   output_params = nullptr;
 
   //storage
   std::unordered_map<std::string, std::string> input_values;
@@ -134,6 +140,7 @@ private:
 
   std::string new_ip = "";
   uint64_t new_port_cmd = 0;
+  std::string new_token = "";
 
 };
 
@@ -160,6 +167,7 @@ class Plugin : public Widgets::Plugin
 {
 public:
   explicit Plugin(Event::Manager* ev_manager);
+  ~Plugin() { if (cmd_fd >= 0) close(cmd_fd); }
 
   std::shared_ptr<lsl::stream_inlet> getInlet() const {
     std::lock_guard<std::mutex> lock(inlet_mutex_);
@@ -183,36 +191,37 @@ public:
       this->current_ip = new_ip;
       this->current_port_cmd = new_port;
       establishConnection(this->cmd_fd, this->current_ip,  this->current_port_cmd, true);
-
-      if (this->cmd_fd >= 0) {
-        int flags = fcntl(cmd_fd, F_GETFL, 0);
-        fcntl(cmd_fd, F_SETFL, flags | O_NONBLOCK);
-      }
     }
   }
 
-  void sendCommand(const std::unordered_map<std::string, std::string>& input_values,
+  void sendParameters(const std::string& token, const std::unordered_map<std::string, std::string>& input_values,
                    const std::unordered_map<std::string, std::string>& compute_values,
-                   const std::unordered_map<std::string, std::string>& output_values, 
-                   const std::string input_module = "", 
-                   const std::string compute_module = "", 
-                   const std::string output_module = "") {
+                   const std::unordered_map<std::string, std::string>& output_values,
+                   const std::string& input_module = "",
+                   const std::string& compute_module = "",
+                   const std::string& output_module = "") {
     for(const auto& [key, value] : input_values){ 
-      std::string cmd = inputSerilization(input_module, key, value);
+      std::string cmd = parameterSerilization(token, input_module, key, value);
       sendStringCommand(this->cmd_fd, cmd);
     }
     for(const auto& [key, value] : compute_values){ 
-      std::string cmd = computeSerilization(compute_module, key, value);
+      std::string cmd = parameterSerilization(token, compute_module, key, value);
       sendStringCommand(this->cmd_fd, cmd);
     }
-    for(const auto& [key, value] : output_values){ 
-      std::string cmd = outputSerilization(output_module, key, value);
+    for(const auto& [key, value] : output_values){
+      std::string cmd = parameterSerilization(token, output_module, key, value);
       sendStringCommand(this->cmd_fd, cmd);
     }
-    if (this->cmd_fd >= 0) {
-      int flags = fcntl(cmd_fd, F_GETFL, 0);
-      fcntl(cmd_fd, F_SETFL, flags | O_NONBLOCK);
-    }
+  }
+
+  void sendQuery(const std::string& query){
+    std::string cmd = querySerilization(query);
+    sendStringCommand(this->cmd_fd, cmd);
+  }
+
+  void sendDriver(const std::string& driver_content){
+    std::string cmd = driverSerilization(driver_content);
+    sendStringCommand(this->cmd_fd, cmd);
   }
 
 private:

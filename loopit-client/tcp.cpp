@@ -22,48 +22,61 @@ void establishConnection(int& cmd_fd, std::string ip_address, int64_t port, bool
     server_addr_cmd.sin_port = htons(port);
     inet_pton(AF_INET, ip_address.c_str(), &server_addr_cmd.sin_addr);
 
-    connect(cmd_fd, (struct sockaddr*)&server_addr_cmd, sizeof(server_addr_cmd));
+    if (connect(cmd_fd, (struct sockaddr*)&server_addr_cmd, sizeof(server_addr_cmd)) < 0) {
+        close(cmd_fd);
+        cmd_fd = -1;
+        return;
+    }
 
     if(greeting == true){
         usleep(2000000);
 
         char greeting_buf[BUF_SIZE];
-        int bytes = recv(cmd_fd, greeting_buf, sizeof(greeting_buf), 0);
-        greeting_buf[bytes] = '\0';
-        printf("Server Greeting: %s\n", greeting_buf);   
+        int bytes = recv(cmd_fd, greeting_buf, sizeof(greeting_buf) - 1, 0);
+        if (bytes > 0) {
+            greeting_buf[bytes] = '\0';
+            printf("Server Greeting: %s\n", greeting_buf);
+        }
     }
 }
 
-std::string inputSerilization(std::string module, std::string parameter, std::string value){ //to fix later
+std::string parameterSerilization(std::string token, std::string module, std::string parameter, std::string value){
     json cmd;
-    cmd["input_source"][0][module][parameter] = value;
+    cmd["token"] = token;
+    cmd["ral"]["0"][module][parameter] = value;
     return cmd.dump();
 }
 
-std::string computeSerilization(std::string module, std::string parameter, std::string value){ //to fix later
+std::string querySerilization(std::string query){
     json cmd;
-    cmd["compute_source"][0][module][parameter] = value;
+    cmd["?"]["!"] = query;
     return cmd.dump();
 }
 
-std::string outputSerilization(std::string module, std::string parameter, std::string value){
+std::string driverSerilization(std::string driver_content){
     json cmd;
-    cmd["current_source"][0][module][parameter] = value;
+    cmd["ral"]["0"][".protocol"] = driver_content;
     return cmd.dump();
 }
 
 void sendStringCommand(int& cmd_fd, const std::string& cmd){
     if (cmd_fd < 0) return;
-
-    //std::string full_cmd = cmd + unescape(terminator);
-
     send(cmd_fd, cmd.c_str(), cmd.size(), 0);
     printf("Sent Command\n");
 
-    usleep(1000000);
-
-    char start_buf[BUF_SIZE];
-    int start_bytes = recv(cmd_fd, start_buf, sizeof(start_buf) - 1, 0);
-    start_buf[start_bytes] = '\0';
-    printf("Response: %s\n", start_buf);
+    std::string buf;
+    char chunk[4096];
+    while (true) {
+        int n = recv(cmd_fd, chunk, sizeof(chunk), 0);
+        if (n <= 0) break;
+        buf.append(chunk, n);
+        try {
+            json::parse(buf);
+            break;
+        } catch (...) {
+            continue;
+        }
+    }
+    if (!buf.empty())
+        printf("Response: %s\n", buf.c_str());
 }

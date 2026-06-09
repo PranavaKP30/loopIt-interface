@@ -3,5 +3,7 @@
 #include <cstdint>
 
 void establishConnection(int& cmd_fd, std::string ip_address, int64_t port, bool greeting);
-void sendStringCommand(int& cmd_fd, const std::string& cmd, const std::string& terminator);
- 
+std::string parameterSerilization(std::string token, std::string module, std::string parameter, std::string value);
+std::string querySerilization(std::string query);
+std::string driverSerilization(std::string driver_content);
+void sendStringCommand(int& cmd_fd, const std::string& cmd); 
