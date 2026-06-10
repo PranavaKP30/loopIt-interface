@@ -1,7 +1,19 @@
 1w interface {
-  1w emit unsigned ticks;
+  //input struct
+    //params
+  //compute struct
+    //params
+  //output struct
+    //params
 } ral;
 
 script {
-  std::add(ral.ticks, 1) -> ral.ticks;
+    //EEG data collection
+    //eeg data sotrage in ring buffer
+    //compute switch case
+        //case 1: alpha power from eeg
+        //case 2: tbd
+    //output switch case
+        //case 1: tACS stimulation
+        //case 2: tbd
 };
