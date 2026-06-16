@@ -1,5 +1,6 @@
-48w interface {
+50w interface {
   // Global params
+  // High level
   1b bool enable;
   31b reserved;
   16b unsigned {unit = 1 ms, valid = ([0:10000])} post_stim_duration;
@@ -7,8 +8,9 @@
   16b unsigned {unit = 1 ms, valid = ([0:5000])} iti_max;
   16b unsigned {valid = ([1:65535])} max_trials;
 
+  // Low level protected
   1w protected unsigned trial_counter;
-  1w protected unsigned iti_duration;
+  1w protected unsigned {unit = 1 ms} iti_duration;
   3b protected enum {idle=0, pre_stim=1, stimulating=2, post_stim=3, iti=4} trial_state;
   2b protected enum {ok=0, error=1} status;
   27b reserved;
@@ -16,26 +18,32 @@
   // Input module
   1w oneof 5w {
     mode {
+      // High level
       16b unsigned {unit = 1 ms, valid = ([250:1000])} extraction_window_length;
       16b unsigned {unit = 1 uV, valid = ([0:65535])} scale_factor;
       16b unsigned {unit = 1 ms, valid = ([0:1000])} stim_blanking_time;
       16b unsigned {unit = 1 ms, valid = ([0:5000])} pre_stim_duration;
       32b reserved;
 
-      1w emit protected signed eeg_sample;
+      // Low level protected
+      1w emit protected signed {unit = 1 uV} eeg_sample;
       1b protected bool stim_artifact_flag;
       1b protected bool buffer_ready;
-      16b protected unsigned cycle_ctr;
+      16b protected unsigned {unit = 1 ms, valid = ([0:65535])} cycle_ctr;
       14b reserved;
     } eeg = 0;
   } input;
 
   // Compute module
-  1w oneof 25w {
+  1w oneof 26w {
     mode {
-      16b unsigned {unit = 0.001 Hz, valid = ([5000:15000])} freq_band_low;
-      16b unsigned {unit = 1 ms} iaf_detection_duration;
+      // High level
+      16b unsigned {unit = 0.001 Hz, valid = ([5000:11000])} freq_band_low;
+      16b unsigned {unit = 1 ms, valid = ([1000:60000])} iaf_detection_duration;
 
+      // Low level protected
+      16b protected unsigned {valid = ([5:15])} bin_low;
+      16b reserved;
       1w protected signed mag_a;
       1w protected signed mag_b;
       1w protected signed mag_c;
@@ -47,17 +55,17 @@
       1w protected unsigned sum_d;
       1w protected unsigned sum_e;
       1w protected signed mag_max;
-      16b protected unsigned fft_bin;
+      16b protected unsigned {valid = ([5:15])} fft_bin;
       16b reserved;
-      1w emit protected unsigned iaf_mhz;
+      1w emit protected unsigned {unit = 0.001 Hz} iaf_mhz;
       1b protected bool iaf_detection_complete;
       31b reserved;
-      1w protected signed current_phase_mrad;
-      1w emit protected signed active_phase_mrad;
-      1w protected signed error_phase_mrad;
+      1w protected signed {unit = 0.001 rad} current_phase_mrad;
+      1w emit protected signed {unit = 0.001 rad} active_phase_mrad;
+      1w protected signed {unit = 0.001 rad} error_phase_mrad;
       1w emit protected signed current_power_x1000;
-      1w protected signed low_phase_bound;
-      1w protected signed high_phase_bound;
+      1w protected signed {unit = 0.001 deg} low_phase_bound;
+      1w protected signed {unit = 0.001 deg} high_phase_bound;
       1w emit protected signed alpha_power_pre_x1000;
       1w emit protected signed alpha_power_post_x1000;
       1w emit protected signed alpha_power_delta_x1000;
@@ -67,26 +75,28 @@
   } compute;
 
   // Output module
-  1w oneof 9w {
+  1w oneof 10w {
     mode {
-      16b unsigned {unit = 0.001 deg} target_phase;
-      16b unsigned {unit = 0.001 deg} phase_window_width;
+      // High level
+      1w unsigned {unit = 0.001 deg, valid = ([0:360000])} target_phase;
+      1w unsigned {unit = 0.001 deg, valid = ([0:360000])} phase_window_width;
       2b enum {inPhase=0, antiPhase=1} stim_condition;
       30b reserved;
 
       16b unsigned {unit = 0.001 A, valid = ([0:5000])} amplitude;
       16b unsigned {unit = 1 ms, valid = ([0:10000])} duration;
-      8b unsigned {unit = 1 ms} fade_in_time;
-      8b unsigned {unit = 1 ms} fade_out_time;
+      8b unsigned {unit = 1 ms, valid = ([0:255])} fade_in_time;
+      8b unsigned {unit = 1 ms, valid = ([0:255])} fade_out_time;
       16b reserved;
 
-      1w emit protected signed tacs_waveform_x1000;
-      2b protected signed scale;
-      30b reserved;
+      // Low level protected
+      1w emit protected signed {unit = 0.001 A} tacs_waveform_x1000;
+      16b protected unsigned {valid = ([0:1000])} scale;
+      16b reserved;
       1w protected signed waveform_sample;
       1b protected bool stim_complete;
       31b reserved;
-      1w protected signed current_trial_phase_mrad;
+      1w protected signed {unit = 0.001 rad} current_trial_phase_mrad;
     } tacs = 0;
   } output;
 
@@ -117,11 +127,13 @@ script {
         0 -> ral.status;
         if (ral.0.input.eeg.buffer_ready) :
           if (std::not(ral.0.compute.iapf_alpha_phase_and_power.iaf_detection_complete)) :
-            @eeg_window::fft(std::divide(ral.0.compute.iapf_alpha_phase_and_power.freq_band_low, 1000)) -> ral.0.compute.iapf_alpha_phase_and_power.mag_a;
-            @eeg_window::fft(std::add(std::divide(ral.0.compute.iapf_alpha_phase_and_power.freq_band_low, 1000), 1)) -> ral.0.compute.iapf_alpha_phase_and_power.mag_b;
-            @eeg_window::fft(std::add(std::divide(ral.0.compute.iapf_alpha_phase_and_power.freq_band_low, 1000), 2)) -> ral.0.compute.iapf_alpha_phase_and_power.mag_c;
-            @eeg_window::fft(std::add(std::divide(ral.0.compute.iapf_alpha_phase_and_power.freq_band_low, 1000), 3)) -> ral.0.compute.iapf_alpha_phase_and_power.mag_d;
-            @eeg_window::fft(std::add(std::divide(ral.0.compute.iapf_alpha_phase_and_power.freq_band_low, 1000), 4)) -> ral.0.compute.iapf_alpha_phase_and_power.mag_e;
+            std::divide(ral.0.compute.iapf_alpha_phase_and_power.freq_band_low, 1000) -> ral.0.compute.iapf_alpha_phase_and_power.bin_low;
+
+            @eeg_window::fft(ral.0.compute.iapf_alpha_phase_and_power.bin_low) -> ral.0.compute.iapf_alpha_phase_and_power.mag_a;
+            @eeg_window::fft(std::add(ral.0.compute.iapf_alpha_phase_and_power.bin_low, 1)) -> ral.0.compute.iapf_alpha_phase_and_power.mag_b;
+            @eeg_window::fft(std::add(ral.0.compute.iapf_alpha_phase_and_power.bin_low, 2)) -> ral.0.compute.iapf_alpha_phase_and_power.mag_c;
+            @eeg_window::fft(std::add(ral.0.compute.iapf_alpha_phase_and_power.bin_low, 3)) -> ral.0.compute.iapf_alpha_phase_and_power.mag_d;
+            @eeg_window::fft(std::add(ral.0.compute.iapf_alpha_phase_and_power.bin_low, 4)) -> ral.0.compute.iapf_alpha_phase_and_power.mag_e;
 
             std::add(ral.0.compute.iapf_alpha_phase_and_power.mag_a, ral.0.compute.iapf_alpha_phase_and_power.sum_a) -> ral.0.compute.iapf_alpha_phase_and_power.sum_a;
             std::add(ral.0.compute.iapf_alpha_phase_and_power.mag_b, ral.0.compute.iapf_alpha_phase_and_power.sum_b) -> ral.0.compute.iapf_alpha_phase_and_power.sum_b;
@@ -142,23 +154,23 @@ script {
 
               if (std::eq(ral.0.compute.iapf_alpha_phase_and_power.mag_max, ral.0.compute.iapf_alpha_phase_and_power.mag_a))
                 is 1:
-                  std::divide(ral.0.compute.iapf_alpha_phase_and_power.freq_band_low, 1000) -> ral.0.compute.iapf_alpha_phase_and_power.fft_bin;
+                  ral.0.compute.iapf_alpha_phase_and_power.bin_low -> ral.0.compute.iapf_alpha_phase_and_power.fft_bin;
                 else:
                   if (std::eq(ral.0.compute.iapf_alpha_phase_and_power.mag_max, ral.0.compute.iapf_alpha_phase_and_power.mag_b))
                     is 1:
-                      std::add(std::divide(ral.0.compute.iapf_alpha_phase_and_power.freq_band_low, 1000), 1) -> ral.0.compute.iapf_alpha_phase_and_power.fft_bin;
+                      std::add(ral.0.compute.iapf_alpha_phase_and_power.bin_low, 1) -> ral.0.compute.iapf_alpha_phase_and_power.fft_bin;
                     else:
                       if (std::eq(ral.0.compute.iapf_alpha_phase_and_power.mag_max, ral.0.compute.iapf_alpha_phase_and_power.mag_c))
                         is 1:
-                          std::add(std::divide(ral.0.compute.iapf_alpha_phase_and_power.freq_band_low, 1000), 2) -> ral.0.compute.iapf_alpha_phase_and_power.fft_bin;
+                          std::add(ral.0.compute.iapf_alpha_phase_and_power.bin_low, 2) -> ral.0.compute.iapf_alpha_phase_and_power.fft_bin;
                         else:
                           if (std::eq(ral.0.compute.iapf_alpha_phase_and_power.mag_max, ral.0.compute.iapf_alpha_phase_and_power.mag_d))
                             is 1:
-                              std::add(std::divide(ral.0.compute.iapf_alpha_phase_and_power.freq_band_low, 1000), 3) -> ral.0.compute.iapf_alpha_phase_and_power.fft_bin;
+                              std::add(ral.0.compute.iapf_alpha_phase_and_power.bin_low, 3) -> ral.0.compute.iapf_alpha_phase_and_power.fft_bin;
                             else:
                               if (std::eq(ral.0.compute.iapf_alpha_phase_and_power.mag_max, ral.0.compute.iapf_alpha_phase_and_power.mag_e))
                                 is 1:
-                                  std::add(std::divide(ral.0.compute.iapf_alpha_phase_and_power.freq_band_low, 1000), 4) -> ral.0.compute.iapf_alpha_phase_and_power.fft_bin;
+                                  std::add(ral.0.compute.iapf_alpha_phase_and_power.bin_low, 4) -> ral.0.compute.iapf_alpha_phase_and_power.fft_bin;
                                 else:
                                   1 -> ral.status;
                               fi;
@@ -189,8 +201,8 @@ script {
             if (rgu::phase_in_window(rgu::phase_wrap_deg(ral.0.compute.iapf_alpha_phase_and_power.current_phase_mrad), ral.0.compute.iapf_alpha_phase_and_power.low_phase_bound, ral.0.compute.iapf_alpha_phase_and_power.high_phase_bound)) :
               ral.0.compute.iapf_alpha_phase_and_power.current_power_x1000 -> ral.0.compute.iapf_alpha_phase_and_power.alpha_power_pre_x1000;
               ral.0.compute.iapf_alpha_phase_and_power.current_phase_mrad -> ral.0.compute.iapf_alpha_phase_and_power.active_phase_mrad;
-              if(ral.0.output.tacs.stim_condition):
-                  std::add(ral.0.compute.iapf_alpha_phase_and_power.active_phase_mrad, 3142) -> ral.0.compute.iapf_alpha_phase_and_power.active_phase_mrad;
+              if (ral.0.output.tacs.stim_condition) :
+                std::add(ral.0.compute.iapf_alpha_phase_and_power.active_phase_mrad, 3142) -> ral.0.compute.iapf_alpha_phase_and_power.active_phase_mrad;
               fi;
               std::subtract(ral.0.compute.iapf_alpha_phase_and_power.current_phase_mrad, ral.0.output.tacs.target_phase) -> ral.0.compute.iapf_alpha_phase_and_power.error_phase_mrad;
 
