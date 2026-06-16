@@ -1,4 +1,4 @@
-50w interface {
+49w interface {
   // Global params
   // High level
   1b bool enable;
@@ -75,7 +75,7 @@
   } compute;
 
   // Output module
-  1w oneof 10w {
+  1w oneof 9w {
     mode {
       // High level
       1w unsigned {unit = 0.001 deg, valid = ([0:360000])} target_phase;
@@ -96,7 +96,6 @@
       1w protected signed waveform_sample;
       1b protected bool stim_complete;
       31b reserved;
-      1w protected signed {unit = 0.001 rad} current_trial_phase_mrad;
     } tacs = 0;
   } output;
 
@@ -293,14 +292,47 @@ script {
     fi;
   fi;
 
-  if (std::not(ral.enable)) :
+if (std::not(ral.enable)) :
     @eeg_window::reset();
     0 -> ral.trial_state;
     0 -> ral.status;
     0 -> ral.trial_counter;
+    0 -> ral.iti_duration;
+
+    0 -> ral.0.input.eeg.eeg_sample;
     0 -> ral.0.input.eeg.stim_artifact_flag;
     0 -> ral.0.input.eeg.buffer_ready;
     0 -> ral.0.input.eeg.cycle_ctr;
-    0 -> ral.0.input.eeg.eeg_sample;
+
+    0 -> ral.0.compute.iapf_alpha_phase_and_power.bin_low;
+    0 -> ral.0.compute.iapf_alpha_phase_and_power.mag_a;
+    0 -> ral.0.compute.iapf_alpha_phase_and_power.mag_b;
+    0 -> ral.0.compute.iapf_alpha_phase_and_power.mag_c;
+    0 -> ral.0.compute.iapf_alpha_phase_and_power.mag_d;
+    0 -> ral.0.compute.iapf_alpha_phase_and_power.mag_e;
+    0 -> ral.0.compute.iapf_alpha_phase_and_power.sum_a;
+    0 -> ral.0.compute.iapf_alpha_phase_and_power.sum_b;
+    0 -> ral.0.compute.iapf_alpha_phase_and_power.sum_c;
+    0 -> ral.0.compute.iapf_alpha_phase_and_power.sum_d;
+    0 -> ral.0.compute.iapf_alpha_phase_and_power.sum_e;
+    0 -> ral.0.compute.iapf_alpha_phase_and_power.mag_max;
+    0 -> ral.0.compute.iapf_alpha_phase_and_power.fft_bin;
+    0 -> ral.0.compute.iapf_alpha_phase_and_power.iaf_mhz;
+    0 -> ral.0.compute.iapf_alpha_phase_and_power.iaf_detection_complete;
+    0 -> ral.0.compute.iapf_alpha_phase_and_power.current_phase_mrad;
+    0 -> ral.0.compute.iapf_alpha_phase_and_power.active_phase_mrad;
+    0 -> ral.0.compute.iapf_alpha_phase_and_power.error_phase_mrad;
+    0 -> ral.0.compute.iapf_alpha_phase_and_power.current_power_x1000;
+    0 -> ral.0.compute.iapf_alpha_phase_and_power.low_phase_bound;
+    0 -> ral.0.compute.iapf_alpha_phase_and_power.high_phase_bound;
+    0 -> ral.0.compute.iapf_alpha_phase_and_power.alpha_power_pre_x1000;
+    0 -> ral.0.compute.iapf_alpha_phase_and_power.alpha_power_post_x1000;
+    0 -> ral.0.compute.iapf_alpha_phase_and_power.alpha_power_delta_x1000;
+    0 -> ral.0.compute.iapf_alpha_phase_and_power.phase_detected;
+
+    0 -> ral.0.output.tacs.tacs_waveform_x1000;
+    0 -> ral.0.output.tacs.scale;
+    0 -> ral.0.output.tacs.waveform_sample;
+    0 -> ral.0.output.tacs.stim_complete;
   fi;
 };
