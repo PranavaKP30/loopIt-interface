@@ -53,41 +53,49 @@ inline std::vector<IO::channel_t> get_default_channels()
 
 struct ParamDef {
   const char* label;
-  const char* default_value;
+  int64_t default_value;
   const char* placeholder;
 };
 
 using ParamList = std::vector<ParamDef>;
 using Registry  = std::unordered_map<std::string, ParamList>;
 
+static const Registry GEN_PARAMS = {
+  {"general", {
+    {"rt_step_us",         1000, "e.g. 100-10000 us (1000 = 1kHz)"},
+    {"post_stim_duration", 5000, "e.g. 1000-10000 ms"},
+    {"iti_min",            2500, "e.g. 0-5000 ms"},
+    {"iti_max",            2500, "e.g. 0-5000 ms"},
+    {"max_trials",            1, "e.g 1-65535"}
+  }}
+};
+
 static const Registry INPUT_PARAMS = {
-  {"EEG", {
-    {"Channel selection",  "1-8",  "e.g. 1-8"},
-    {"Sampling rate",      "250",  "e.g. 250"},
-    {"Reference electrode","Cz",   "e.g. Cz"},
+  {"eeg", {
+    {"extraction_window_length",  500, "e.g. 250-1000 ms"},
+    {"scale_factor",              500, "e.g. 0-65535 uV"},
+    {"stim_blanking_time",        500, "e.g. 0-1000 ms"}
   }}
 };
 
 static const Registry COMPUTE_PARAMS = {
-  {"iAPF + alpha phase", {
-    {"Frequency band bounds",  "8-12", "e.g. 8-12"},
-    {"Extraction window length","60",  "e.g. 60 (seconds)"},
-    {"Target phase",           "0",   "e.g. 0 (degrees)"},
-    {"Phase offset",           "0",   "e.g. 0 (degrees)"},
-    {"Stimulation Condition",  "in-phase",  "e.g. in-phase, anti-phase" }
+  {"iapf_alpha_phase_and_power", {
+    {"freq_band_low",          8000, "e.g. 5000-11000mHz"},
+    {"iaf_detection_duration", 1000, "e.g. 1000-60000ms"}
   }}
 };
 
 static const Registry OUTPUT_PARAMS = {
-  {"tACS", {
-    {"Amplitude",    "1",    "e.g. 1 (mA)"},
-    {"Duration",     "1000", "e.g. 1000 (ms)"},
-    {"Fade-in time", "100",  "e.g. 100 (ms)"},
-    {"Fade-out time","100",  "e.g. 100 (ms)"},
-    {"Fade type",    "linear",   "e.g. linear"}
+  {"tacs", {
+    {"target_phase",       180000, "e.g. 0-360000 mDeg"},
+    {"phase_window_width", 180000, "e.g. 0-360000 mDeg"},
+    {"stim_condition",          0, "e.g. inPhase = 0, antiPhase = 1"},
+    {"amplitude",            2500, "e.g. 0-5000 uA"},
+    {"duration",             5000, "e.g. 0-10000 ms"},
+    {"fade_in_time",          100, "e.g. 0-255 ms"},
+    {"fade_out_time",         100, "e.g. 0-255 ms"}
   }}
 };
-
 
 class Panel : public Widgets::Panel
 {
@@ -118,6 +126,11 @@ private:
   QGroupBox* param_type_group = nullptr;
   QComboBox* param_select = nullptr;
 
+  // gen
+  QGroupBox* gen_group = nullptr;
+  QComboBox* gen_module_select = nullptr;
+  QWidget* gen_params = nullptr;
+
   // input
   QGroupBox* input_group = nullptr;
   QComboBox* input_module_select = nullptr;
@@ -134,10 +147,12 @@ private:
   QWidget*   output_params = nullptr;
 
   //storage
-  std::unordered_map<std::string, std::string> input_values;
-  std::unordered_map<std::string, std::string> compute_values;
-  std::unordered_map<std::string, std::string> output_values;
+  std::unordered_map<std::string, int64_t> gen_values;
+  std::unordered_map<std::string, int64_t> input_values;
+  std::unordered_map<std::string, int64_t> compute_values;
+  std::unordered_map<std::string, int64_t> output_values;
 
+  std::string gen_module = "";
   std::string input_module = "";
   std::string compute_module = "";
   std::string output_module = "";
@@ -198,11 +213,23 @@ public:
     }
   }
 
+  void sendTrigger(const std::string& token, bool value){
+    std::string cmd = triggerSerialization(token, value);
+    sendStringCommand(this->cmd_fd, cmd);
+  }
+
   void sendParameters(const std::string& token,
-                     const std::string& module,
-                     const std::unordered_map<std::string, std::string>& values) {
+                     const std::string& module_type, const std::string& module_name,
+                     const std::unordered_map<std::string, int64_t>& values) {
     for (const auto& [key, value] : values) {
-      std::string cmd = parameterSerilization(token, module, key, value);
+      std::string cmd = parameterSerilization(token, module_type, module_name, key, value);
+      sendStringCommand(this->cmd_fd, cmd);
+    }
+  }
+
+  void sendGenParams(const std::string& token, const std::unordered_map<std::string, int64_t>& values) {
+    for(const auto& [key, value] : values){
+      std::string cmd = genParamSerilization(token, key, value);
       sendStringCommand(this->cmd_fd, cmd);
     }
   }

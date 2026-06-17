@@ -40,10 +40,24 @@ void establishConnection(int& cmd_fd, std::string ip_address, int64_t port, bool
     }
 }
 
-std::string parameterSerilization(std::string token, std::string module, std::string parameter, std::string value){
+std::string triggerSerialization(std::string token, bool value){
     json cmd;
     cmd["token"] = token;
-    cmd["ral"]["0"][module][parameter] = value;
+    cmd["ral"]["enable"] = value;
+    return cmd.dump();
+}
+
+std::string genParamSerilization(std::string token, std::string parameter, int64_t value){
+    json cmd;
+    cmd["token"] = token;
+    cmd["ral"][parameter] = value;
+    return cmd.dump();
+}
+
+std::string parameterSerilization(std::string token, std::string module_type, std::string module_name, std::string parameter, int64_t value){
+    json cmd;
+    cmd["token"] = token;
+    cmd["ral"]["0"][module_type][module_name][parameter] = value;
     return cmd.dump();
 }
 

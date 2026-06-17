@@ -25,7 +25,7 @@ void loopit_client::Panel::rebuildParams(QWidget*& container, QVBoxLayout* paren
   auto it = registry.find(module_id);
   if (it != registry.end()) {
     for (const auto& p : it->second) {
-      auto* edit = new QLineEdit(p.default_value, container);
+      auto* edit = new QLineEdit(QString::number(p.default_value), container);
       edit->setObjectName(p.label);
       edit->setPlaceholderText(p.placeholder);
       form->addRow(p.label, edit);
@@ -62,7 +62,7 @@ loopit_client::Panel::Panel(QMainWindow* main_window, Event::Manager* ev_manager
       QRegularExpression(
           R"(^((25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(25[0-5]|2[0-4]\d|[01]?\d\d?)$)"),
       ip_line_edit));
-  ip_line_edit->setPlaceholderText("e.g. 10.75.15.89");
+  ip_line_edit->setPlaceholderText("e.g. 10.75.14.188");
   net_layout->addWidget(ip_line_edit);
   port_cmd_line_edit = new QLineEdit("1219", net_group);
   port_cmd_line_edit->setPlaceholderText("1219");
@@ -95,12 +95,31 @@ loopit_client::Panel::Panel(QMainWindow* main_window, Event::Manager* ev_manager
   param_type_group = new QGroupBox("Component", this);
   auto* param_type_layout = new QHBoxLayout(param_type_group);
   param_select = new QComboBox(param_type_group);
+  param_select->addItem("General");
   param_select->addItem("Input");
   param_select->addItem("Compute");
   param_select->addItem("Output");
   param_type_layout->addWidget(param_select);
   param_type_group->setVisible(false);
   if (root_layout) root_layout->insertWidget(root_layout->count() - 1, param_type_group);
+
+  gen_group = new QGroupBox("General Settings", this);
+  auto* gen_vbox = new QVBoxLayout(gen_group);
+  auto* gen_module_row = new QWidget(gen_group);
+  auto* gen_module_hbox = new QHBoxLayout(gen_module_row);
+  gen_module_hbox->setContentsMargins(0, 0, 0, 0);
+  gen_module_hbox->addWidget(new QLabel("Module:", gen_module_row));
+  gen_module_select = new QComboBox(gen_module_row);
+  gen_module_select->addItem("general");
+  gen_module_hbox->addWidget(gen_module_select);
+  gen_vbox->addWidget(gen_module_row);
+  rebuildParams(gen_params, gen_vbox, gen_module_select->currentText().toStdString(), GEN_PARAMS);
+  connect(gen_module_select, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+    [this, gen_vbox](int) {
+      rebuildParams(gen_params, gen_vbox, gen_module_select->currentText().toStdString(), GEN_PARAMS);
+    });
+  gen_group->setVisible(false);
+  if (root_layout) root_layout->insertWidget(root_layout->count() - 1, gen_group);
 
   input_group = new QGroupBox("Input Settings", this);
   auto* input_vbox = new QVBoxLayout(input_group);
@@ -109,7 +128,7 @@ loopit_client::Panel::Panel(QMainWindow* main_window, Event::Manager* ev_manager
   input_module_hbox->setContentsMargins(0, 0, 0, 0);
   input_module_hbox->addWidget(new QLabel("Module:", input_module_row));
   input_module_select = new QComboBox(input_module_row);
-  input_module_select->addItem("EEG");
+  input_module_select->addItem("eeg");
   input_module_hbox->addWidget(input_module_select);
   input_vbox->addWidget(input_module_row);
   rebuildParams(input_params, input_vbox, input_module_select->currentText().toStdString(), INPUT_PARAMS);
@@ -127,7 +146,7 @@ loopit_client::Panel::Panel(QMainWindow* main_window, Event::Manager* ev_manager
   compute_module_hbox->setContentsMargins(0, 0, 0, 0);
   compute_module_hbox->addWidget(new QLabel("Module:", compute_module_row));
   compute_module_select = new QComboBox(compute_module_row);
-  compute_module_select->addItem("iAPF + alpha phase");
+  compute_module_select->addItem("iapf_alpha_phase_and_power");
   compute_module_hbox->addWidget(compute_module_select);
   compute_vbox->addWidget(compute_module_row);
   rebuildParams(compute_params, compute_vbox, compute_module_select->currentText().toStdString(), COMPUTE_PARAMS);
@@ -145,7 +164,7 @@ loopit_client::Panel::Panel(QMainWindow* main_window, Event::Manager* ev_manager
   output_module_hbox->setContentsMargins(0, 0, 0, 0);
   output_module_hbox->addWidget(new QLabel("Module:", output_module_row));
   output_module_select = new QComboBox(output_module_row);
-  output_module_select->addItem("tACS");
+  output_module_select->addItem("tacs");
   output_module_hbox->addWidget(output_module_select);
   output_vbox->addWidget(output_module_row);
   rebuildParams(output_params, output_vbox, output_module_select->currentText().toStdString(), OUTPUT_PARAMS);
@@ -156,12 +175,16 @@ loopit_client::Panel::Panel(QMainWindow* main_window, Event::Manager* ev_manager
   output_group->setVisible(false);
   if (root_layout) root_layout->insertWidget(root_layout->count() - 1, output_group);
 
-  deploy_group = new QGroupBox("Driver Deployment", this);
+  deploy_group = new QGroupBox("Driver Deployment and Usage", this);
   auto* deploy_layout = new QHBoxLayout(deploy_group);
   deploy_path_label = new QLabel("No file selected", deploy_group);
   auto* browse_btn = new QPushButton("Browse...", deploy_group);
+  auto* start_btn = new QPushButton("Start Experiment", deploy_group);
+  auto* end_btn = new QPushButton("End Experiment", deploy_group);
   deploy_layout->addWidget(deploy_path_label);
   deploy_layout->addWidget(browse_btn);
+  deploy_layout->addWidget(start_btn);
+  deploy_layout->addWidget(end_btn);
   deploy_group->setVisible(false);
   connect(browse_btn, &QPushButton::clicked, this, [this]() {
     QString path = QFileDialog::getOpenFileName(this, "Select Driver File");
@@ -170,6 +193,18 @@ loopit_client::Panel::Panel(QMainWindow* main_window, Event::Manager* ev_manager
       deploy_path_label->setText(path);
     }
   });
+  connect(start_btn, &QPushButton::clicked, this, [this](){
+    auto* p = dynamic_cast<loopit_client::Plugin*>(this->getHostPlugin());
+    if (!p) return;
+    p->connectToCmdPort(ip_line_edit->text().toStdString(), port_cmd_line_edit->text().toLongLong());
+    p->sendTrigger(token_line_edit->text().toStdString(), true);
+  });
+  connect(end_btn, &QPushButton::clicked, this, [this](){
+    auto* p = dynamic_cast<loopit_client::Plugin*>(this->getHostPlugin());
+    if (!p) return;
+    p->connectToCmdPort(ip_line_edit->text().toStdString(), port_cmd_line_edit->text().toLongLong());
+    p->sendTrigger(token_line_edit->text().toStdString(), false);
+  });
   if (root_layout) root_layout->insertWidget(root_layout->count() - 1, deploy_group);
 
   connect(mode_select, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
@@ -177,22 +212,24 @@ loopit_client::Panel::Panel(QMainWindow* main_window, Event::Manager* ev_manager
       query_group->setVisible(idx == 0);
       param_type_group->setVisible(idx == 1);
       int sub = param_select->currentIndex();
-      input_group->setVisible(idx == 1 && sub == 0);
-      compute_group->setVisible(idx == 1 && sub == 1);
-      output_group->setVisible(idx == 1 && sub == 2);
+      gen_group->setVisible(idx == 1 && sub == 0);
+      input_group->setVisible(idx == 1 && sub == 1);
+      compute_group->setVisible(idx == 1 && sub == 2);
+      output_group->setVisible(idx == 1 && sub == 3);
       deploy_group->setVisible(idx == 2);
       resizeMe();
     });
 
   connect(param_select, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
     [this](int sub) {
-      input_group->setVisible(sub == 0);
-      compute_group->setVisible(sub == 1);
-      output_group->setVisible(sub == 2);
+      gen_group->setVisible(sub == 0);
+      input_group->setVisible(sub == 1);
+      compute_group->setVisible(sub == 2);
+      output_group->setVisible(sub == 3);
       resizeMe();
     });
 
-  mode_select->setCurrentIndex(1);
+  mode_select->setCurrentIndex(0);
 
   resizeMe();
 }
@@ -222,33 +259,39 @@ void loopit_client::Panel::modify()
       plugin->setNumberOfActiveStreams(10);
 
       auto collect = [](QWidget* container) {
-        std::unordered_map<std::string, std::string> out;
+        std::unordered_map<std::string, int64_t> out;
         for (auto* edit : container->findChildren<QLineEdit*>())
-          out[edit->objectName().toStdString()] = edit->text().toStdString();
+          out[edit->objectName().toStdString()] = edit->text().toLongLong();
         return out;
       };
 
       switch (param_select->currentIndex()) {
-        case 0: // Input
+        case 0:
+          gen_module = gen_module_select->currentText().toStdString();
+          gen_values = collect(gen_params);
+          plugin->sendGenParams(new_token, gen_values);
+          break;
+        case 1: // Input
           input_module = input_module_select->currentText().toStdString();
           input_values = collect(input_params);
-          plugin->sendParameters(new_token, input_module, input_values);
+          plugin->sendParameters(new_token, "input", input_module, input_values);
           break;
-        case 1: // Compute
+        case 2: // Compute
           compute_module = compute_module_select->currentText().toStdString();
           compute_values = collect(compute_params);
-          plugin->sendParameters(new_token, compute_module, compute_values);
+          plugin->sendParameters(new_token, "compute", compute_module, compute_values);
           break;
-        case 2: // Output
+        case 3: // Output
           output_module = output_module_select->currentText().toStdString();
           output_values = collect(output_params);
-          plugin->sendParameters(new_token, output_module, output_values);
+          plugin->sendParameters(new_token, "output", output_module, output_values);
           break;
       }
       break;
     }
     case 2: // Driver Deployment
     {
+      //deploy
       if (deploy_path.empty()) break;
       std::ifstream file(deploy_path);
       if (!file.is_open()) break;
