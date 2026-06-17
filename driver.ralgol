@@ -2,8 +2,9 @@
   // Global params
   // High level
   1b bool enable;
-  31b reserved;
-  16b unsigned {unit = 1 ms, valid = ([0:10000])} post_stim_duration;
+  15b reserved;
+  16b unsigned {unit = 1 us, valid = ([100:10000])} rt_step_us;
+  16b unsigned {unit = 1 ms, valid = ([1000:10000])} post_stim_duration;
   16b unsigned {unit = 1 ms, valid = ([0:5000])} iti_min;
   16b unsigned {unit = 1 ms, valid = ([0:5000])} iti_max;
   16b unsigned {valid = ([1:65535])} max_trials;
@@ -22,7 +23,7 @@
       16b unsigned {unit = 1 ms, valid = ([250:1000])} extraction_window_length;
       16b unsigned {unit = 1 uV, valid = ([0:65535])} scale_factor;
       16b unsigned {unit = 1 ms, valid = ([0:1000])} stim_blanking_time;
-      16b unsigned {unit = 1 ms, valid = ([0:5000])} pre_stim_duration;
+      16b reserved;
 
       // Low level protected
       1w emit protected signed {unit = 1 uV} eeg_sample;
@@ -110,7 +111,7 @@ script {
       std::add(ral.0.input.eeg.window_ctr, 1) -> ral.0.input.eeg.window_ctr;
     fi;
 
-    if (std::ge(ral.0.input.eeg.window_ctr, ral.0.input.eeg.extraction_window_length))
+    if (std::ge(ral.0.input.eeg.window_ctr, std::divide(std::multiply(ral.0.input.eeg.extraction_window_length, 1000), ral.rt_step_us)))
       is 1:
         1 -> ral.0.input.eeg.buffer_ready;
         0 -> ral.0.input.eeg.window_ctr;
@@ -121,7 +122,7 @@ script {
     if (ral.trial_state)
       is 0: //idle
         0 -> ral.status;
-        if (ral.0.input.eeg.buffer_ready) :
+        if (ral.0.input.eeg.buffer_ready):
           if (std::not(ral.0.compute.iapf_alpha_phase_and_power.iaf_detection_complete)) :
             std::divide(ral.0.compute.iapf_alpha_phase_and_power.freq_band_low, 1000) -> ral.0.compute.iapf_alpha_phase_and_power.bin_low;
 
@@ -139,7 +140,7 @@ script {
 
             std::add(ral.0.input.eeg.cycle_ctr, 1) -> ral.0.input.eeg.cycle_ctr;
 
-            if (std::ge(ral.0.input.eeg.cycle_ctr, ral.0.compute.iapf_alpha_phase_and_power.iaf_detection_duration)) :
+            if (std::ge(ral.0.input.eeg.cycle_ctr, std::divide(ral.0.compute.iapf_alpha_phase_and_power.iaf_detection_duration, ral.0.input.eeg.extraction_window_length))) :
               std::divide(ral.0.compute.iapf_alpha_phase_and_power.sum_a, ral.0.input.eeg.cycle_ctr) -> ral.0.compute.iapf_alpha_phase_and_power.mag_a;
               std::divide(ral.0.compute.iapf_alpha_phase_and_power.sum_b, ral.0.input.eeg.cycle_ctr) -> ral.0.compute.iapf_alpha_phase_and_power.mag_b;
               std::divide(ral.0.compute.iapf_alpha_phase_and_power.sum_c, ral.0.input.eeg.cycle_ctr) -> ral.0.compute.iapf_alpha_phase_and_power.mag_c;
@@ -197,7 +198,7 @@ script {
                 is 0:
                   0 -> cur.0.stim_mode.cycle.phase;
                 else:
-                  3 -> cur.0.stim_mode.cycle.phase;
+                  2 -> cur.0.stim_mode.cycle.phase;
               fi;
               std::round(std::divide(std::multiply(ral.0.output.tacs.duration, ral.0.compute.iapf_alpha_phase_and_power.iaf_mhz), 1000000)) -> cur.0.stim_mode.cycle.duration;
               std::round(std::divide(std::multiply(ral.0.output.tacs.fade_in_time, ral.0.compute.iapf_alpha_phase_and_power.iaf_mhz), 1000000)) -> cur.0.stim_mode.cycle.fade_in;
@@ -205,6 +206,13 @@ script {
 
               std::subtract(ral.0.output.tacs.target_phase, std::divide(ral.0.output.tacs.phase_window_width, 2)) -> ral.0.compute.iapf_alpha_phase_and_power.low_phase_bound;
               std::add(ral.0.output.tacs.target_phase, std::divide(ral.0.output.tacs.phase_window_width, 2)) -> ral.0.compute.iapf_alpha_phase_and_power.high_phase_bound;
+
+              if (std::lt(ral.0.compute.iapf_alpha_phase_and_power.low_phase_bound, 0)) :
+                std::add(ral.0.compute.iapf_alpha_phase_and_power.low_phase_bound, 360000) -> ral.0.compute.iapf_alpha_phase_and_power.low_phase_bound;
+              fi;
+              if (std::ge(ral.0.compute.iapf_alpha_phase_and_power.high_phase_bound, 360000)) :
+                std::subtract(ral.0.compute.iapf_alpha_phase_and_power.high_phase_bound, 360000) -> ral.0.compute.iapf_alpha_phase_and_power.high_phase_bound;
+              fi;
             fi;
 
             @eeg_window::fft_phase(ral.0.compute.iapf_alpha_phase_and_power.fft_bin) -> ral.0.compute.iapf_alpha_phase_and_power.current_phase_mrad;
@@ -236,7 +244,7 @@ script {
 
           std::add(ral.0.input.eeg.cycle_ctr, 1) -> ral.0.input.eeg.cycle_ctr;
 
-          if (std::ge(ral.0.input.eeg.cycle_ctr, ral.0.output.tacs.duration)):
+          if (std::ge(ral.0.input.eeg.cycle_ctr, std::divide(std::multiply(ral.0.output.tacs.duration, 1000), ral.rt_step_us))):
             0 -> cur.0.stim; 
             1 -> ral.0.output.tacs.stim_complete;
             3 -> ral.trial_state;
@@ -249,14 +257,14 @@ script {
         if (ral.0.input.eeg.stim_artifact_flag)
           is 1:
             std::add(ral.0.input.eeg.cycle_ctr, 1) -> ral.0.input.eeg.cycle_ctr;
-            if (std::ge(ral.0.input.eeg.cycle_ctr, ral.0.input.eeg.stim_blanking_time)) :
+            if (std::ge(ral.0.input.eeg.cycle_ctr, std::divide(std::multiply(ral.0.input.eeg.stim_blanking_time, 1000), ral.rt_step_us))) :
               0 -> ral.0.input.eeg.stim_artifact_flag;
               0 -> ral.0.input.eeg.cycle_ctr;
             fi;
           else:
             std::add(ral.0.input.eeg.cycle_ctr, 1) -> ral.0.input.eeg.cycle_ctr;
 
-            if (std::ge(ral.0.input.eeg.cycle_ctr, ral.post_stim_duration)) :
+            if (std::ge(ral.0.input.eeg.cycle_ctr, std::divide(std::multiply(ral.post_stim_duration, 1000), ral.rt_step_us))) :
               @eeg_window::fft(ral.0.compute.iapf_alpha_phase_and_power.fft_bin) -> ral.0.compute.iapf_alpha_phase_and_power.alpha_power_post_x1000;
               std::subtract(ral.0.compute.iapf_alpha_phase_and_power.alpha_power_post_x1000, ral.0.compute.iapf_alpha_phase_and_power.alpha_power_pre_x1000) -> ral.0.compute.iapf_alpha_phase_and_power.alpha_power_delta_x1000;
 
@@ -276,12 +284,17 @@ script {
 
         if (std::eq(ral.0.input.eeg.cycle_ctr, 0))
           is 1:
-            std::add(ral.iti_min, std::random(1, std::subtract(ral.iti_max, ral.iti_min))) -> ral.iti_duration;
+            if (std::gt(ral.iti_max, ral.iti_min))
+              is 1: 
+                std::add(ral.iti_min, std::random(1, std::subtract(ral.iti_max, ral.iti_min))) -> ral.iti_duration;
+              else:
+              ral.iti_min -> ral.iti_duration;
+            fi;
         fi;
 
         std::add(ral.0.input.eeg.cycle_ctr, 1) -> ral.0.input.eeg.cycle_ctr;
 
-        if (std::ge(ral.0.input.eeg.cycle_ctr, ral.iti_duration)) :
+        if (std::ge(ral.0.input.eeg.cycle_ctr, std::divide(std::multiply(ral.iti_duration, 1000), ral.rt_step_us))) :
           0 -> ral.0.compute.iapf_alpha_phase_and_power.phase_detected;
           0 -> ral.0.output.tacs.stim_complete;
           1 -> ral.trial_state;
@@ -322,7 +335,6 @@ if (std::not(ral.enable)) :
     0 -> ral.0.compute.iapf_alpha_phase_and_power.iaf_detection_complete;
     0 -> ral.0.compute.iapf_alpha_phase_and_power.current_phase_mrad;
     0 -> ral.0.compute.iapf_alpha_phase_and_power.active_phase_mrad;
-    0 -> ral.0.compute.iapf_alpha_phase_and_power.error_phase_mrad;
     0 -> ral.0.compute.iapf_alpha_phase_and_power.current_power_x1000;
     0 -> ral.0.compute.iapf_alpha_phase_and_power.low_phase_bound;
     0 -> ral.0.compute.iapf_alpha_phase_and_power.high_phase_bound;
